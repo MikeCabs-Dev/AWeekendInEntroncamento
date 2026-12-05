@@ -7,6 +7,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#1d120c">
+<meta name="apple-mobile-web-app-title" content="Entroncamento">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>A Weekend in Entroncamento</title>
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#1d120c;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;font-family:'Trebuchet MS',Verdana,system-ui,sans-serif;color:#fff3e0}
@@ -26,6 +30,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#1d120c;touch-action:n
 #hTR .pbar{width:110px;height:10px;margin:0}
 #hEnergy{background:linear-gradient(90deg,#6fd36b,#b8f06a)!important}
 #hEnergy.low{background:#ff6a4a!important}
+#bFull{pointer-events:auto;background:#6a4a32;color:#fff;border:none;border-radius:6px;font-weight:bold;font-size:15px;line-height:1;padding:3px 7px;display:none}
+#iosTip{font-size:12px;color:#7a4a2a;margin:8px 0 0;display:none}
 #bPause{pointer-events:auto;background:#d9643a;color:#fff;border:none;border-radius:6px;font-weight:bold;font-size:13px;padding:4px 8px}
 #hTasks{position:absolute;left:calc(8px + env(safe-area-inset-left));top:56px;width:200px;font-size:11px}
 .tr{display:flex;align-items:center;gap:5px;background:rgba(42,22,12,.68);border-radius:6px;margin-bottom:3px;padding:2px 6px 4px;position:relative;overflow:hidden;white-space:nowrap}
@@ -82,7 +88,7 @@ button.b:active{transform:translateY(2px);border-bottom-width:2px}
 <div id="hud">
   <div id="hTL" class="hb"><div id="hDay">Day 1</div><div id="hClock">3:00</div></div>
   <div id="hTC" class="hb"><div id="hScore">0 <small>/ 250</small></div><div class="pbar"><i id="hScoreBar"></i></div></div>
-  <div id="hTR" class="hb"><span>⚡</span><div class="pbar"><i id="hEnergy"></i></div><button id="bPause">❚❚</button></div>
+  <div id="hTR" class="hb"><span>⚡</span><div class="pbar"><i id="hEnergy"></i></div><button id="bFull" title="Full screen">⛶</button><button id="bPause">❚❚</button></div>
   <div id="hTasks"></div>
   <div id="hHeld" class="hb"></div>
 </div>
@@ -96,6 +102,7 @@ button.b:active{transform:translateY(2px);border-bottom-width:2px}
   <button class="b g" id="bHelp">How to play</button>
   <div id="langRow"><span id="langL">Language</span>
     <button class="langB" data-lang="en">English</button><button class="langB" data-lang="pt">Português</button></div>
+  <p id="iosTip"></p>
 </div></div>
 
 <div id="sHelp" class="screen"><div class="panel help">
@@ -474,7 +481,8 @@ function applyLang(){
  document.querySelectorAll('[data-back]').forEach(b=>b.textContent=TR('Back','Voltar'));
  const ul=document.querySelector('#sHelp ul');if(HELP_EN===null)HELP_EN=ul.innerHTML;ul.innerHTML=TR(HELP_EN,HELP_PT);
  const bs=document.querySelector('#bSound');if(bs)bs.textContent=soundLabel();
- document.querySelectorAll('.langB').forEach(b=>b.classList.toggle('on',b.dataset.lang===LANG));}
+ document.querySelectorAll('.langB').forEach(b=>b.classList.toggle('on',b.dataset.lang===LANG));
+ updateFullUI();}
 const soundLabel=()=>TR('Sound: ','Som: ')+(muted?TR('off','desligado'):TR('on','ligado'));
 function setLang(l){LANG=l;SAVE.lang=l;save();applyLang();}
 
@@ -482,11 +490,13 @@ function setLang(l){LANG=l;SAVE.lang=l;save();applyLang();}
 // World is defined in "units" (1 tile = 32x16 units). Z = buffer pixels per unit.
 const cv=$('#game'),ctx=cv.getContext('2d');
 const lb=document.createElement('canvas');let g=lb.getContext('2d');
-const VIEW=255;
+// world units visible vertically: zoom in on short (phone) screens so things aren't tiny
+let VIEW=255;
+const viewFor=h=>clamp(175+(h-330)*(80/270),175,255);
 let DPR=1,SCALE=2,Z=2,LW=960,LH=540,HWv=480,HHv=270,camX=0,camY=0,camFX=0,camFY=0,floorZ=0;
 function resize(){DPR=Math.min(window.devicePixelRatio||1,3);cv.width=Math.round(innerWidth*DPR);cv.height=Math.round(innerHeight*DPR);
  SCALE=Math.max(1,Math.round(cv.height/560));LW=Math.ceil(cv.width/SCALE);LH=Math.ceil(cv.height/SCALE);HWv=Math.floor(LW/2);HHv=Math.floor(LH/2);
- Z=LH/VIEW;lb.width=LW;lb.height=LH;g=lb.getContext('2d');g.imageSmoothingEnabled=false;
+ VIEW=viewFor(innerHeight);Z=LH/VIEW;lb.width=LW;lb.height=LH;g=lb.getContext('2d');g.imageSmoothingEnabled=false;
  if(Math.abs(Z-floorZ)>0.02)buildFloor();layoutControls();checkOrientation();}
 const IX=(x,y)=>Math.round(((x-y)*16-camX)*Z+HWv);
 const IY=(x,y,z)=>Math.round(((x+y)*8-(z||0)-camY)*Z+HHv);
@@ -1036,7 +1046,29 @@ document.addEventListener('gesturestart',e=>e.preventDefault());
 const SCREENS=['sTitle','sHelp','sChar','sLevel','pop','sPause','sEnd'];
 function showScreen(id){for(const s of SCREENS)$('#'+s).style.display=(s===id)?'flex':'none';}
 function goTitle(){S.mode='title';setupDemo();$('#hud').style.display='none';$('#ctrl').style.display='none';showScreen('sTitle');}
-$('#bPlay').onclick=()=>{audioInit();try{const de=document.documentElement;if(de.requestFullscreen&&!document.fullscreenElement)de.requestFullscreen().then(()=>{try{screen.orientation.lock('landscape').catch(()=>{});}catch(e){}}).catch(()=>{});}catch(e){}buildCharList();S.mode='menu';showScreen('sChar');};
+// ---------- full screen ----------
+// Android/desktop: real Fullscreen API (entered on Play and re-entered on the next tap if lost).
+// iPhone Safari has no Fullscreen API for pages: show a tip to add the game to the home screen,
+// which then opens without browser bars (apple-mobile-web-app-capable + manifest).
+const DE=document.documentElement;
+const canFS=!!(DE.requestFullscreen||DE.webkitRequestFullscreen);
+const isFS=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+const isStandalone=()=>matchMedia('(display-mode: fullscreen)').matches||matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const isTouchDev=()=>('ontouchstart' in window)||navigator.maxTouchPoints>0;
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+let fsOptOut=false; // player left full screen with the button: don't force it back
+function lockLand(){try{screen.orientation.lock('landscape').catch(()=>{});}catch(e){}}
+function goFull(){if(!canFS||isFS()||isStandalone())return;try{const p=(DE.requestFullscreen||DE.webkitRequestFullscreen).call(DE,{navigationUI:'hide'});if(p&&p.then)p.then(lockLand).catch(()=>{});else lockLand();}catch(e){}}
+function exitFull(){try{const p=(document.exitFullscreen||document.webkitExitFullscreen).call(document);if(p&&p.catch)p.catch(()=>{});}catch(e){}}
+function updateFullUI(){const b=$('#bFull');b.style.display=(canFS&&!isStandalone())?'block':'none';b.textContent=isFS()?'⤡':'⛶';
+ b.title=isFS()?TR('Exit full screen','Sair do ecrã inteiro'):TR('Full screen','Ecrã inteiro');
+ const tip=$('#iosTip');tip.style.display=(isIOS&&!canFS&&!isStandalone())?'block':'none';
+ tip.innerHTML=TR('📱 For full screen on iPhone: tap <b>Share</b> → <b>Add to Home Screen</b>, then open the game from the new icon.','📱 Para ecrã inteiro no iPhone: toca em <b>Partilhar</b> → <b>Adicionar ao ecrã principal</b> e abre o jogo pelo novo ícone.');}
+$('#bFull').onclick=e=>{e.stopPropagation();if(isFS()){fsOptOut=true;exitFull();}else{fsOptOut=false;goFull();}};
+const autoFull=()=>{if(isTouchDev()&&!fsOptOut)goFull();};
+document.addEventListener('touchend',autoFull,true);document.addEventListener('click',autoFull,true);
+document.addEventListener('fullscreenchange',()=>{updateFullUI();setTimeout(resize,150);});document.addEventListener('webkitfullscreenchange',()=>{updateFullUI();setTimeout(resize,150);});
+$('#bPlay').onclick=()=>{audioInit();goFull();buildCharList();S.mode='menu';showScreen('sChar');};
 $('#bHelp').onclick=()=>showScreen('sHelp');
 document.querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>{const t=b.getAttribute('data-back');if(t==='sChar')buildCharList();showScreen(t);});
 function buildCharList(){const L=$('#charList');L.innerHTML='';for(const n of ADULTS){const d=document.createElement('div');d.className='card'+(n===S.charName?' sel':'');const c=document.createElement('canvas');c.width=SPW;c.height=SPH;portrait(c,n);d.appendChild(c);d.insertAdjacentHTML('beforeend',`<b>${n}</b><span>${charDesc(n)}</span>`);d.onclick=()=>{S.charName=n;SAVE.char=n;save();buildLevelList();showScreen('sLevel');};L.appendChild(d);}}
